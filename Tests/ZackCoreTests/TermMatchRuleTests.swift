@@ -59,3 +59,34 @@ func stageOneJoinsLetterEqualTerms(text: String, terms: [String], expected: Stri
             == TermMatchOutcome(text: "Öffne Xcode und PHPStan.", exact: 2, similar: 0))
     #expect(match("Öffne Xcode.", ["Xcode"]).exact == 0)
 }
+
+@Test(
+    arguments: [
+        ("Ich nutze Homeprew.", ["Homebrew"], Set<String>(), "Ich nutze Homebrew."),
+        ("Ich nutze Homeprew.", ["Homebrew"], ["homeprew"], "Ich nutze Homeprew."),
+        ("Home Prew", ["Homebrew"], ["home"], "Homebrew"),
+        ("Home Prew", ["Homebrew"], ["home", "prew"], "Home Prew"),
+        ("Home Prew", ["Homebrew"], ["homeprew"], "Home Prew"),
+        ("X Kode", ["Xcode"], Set<String>(), "Xcode"),
+        ("X Kode", ["Xcode"], ["kode"], "X Kode"),
+        ("Dockers und Fluxom", ["Docker", "Fluxomat"], Set<String>(), "Dockers und Fluxom"),
+        ("Der Fluxoma läuft.", ["Fluxomat"], Set<String>(), "Der Fluxomat läuft."),
+        ("Fluksomat", ["Fluxometer", "Fluxomat"], Set<String>(), "Fluxomat"),
+        ("Fluxomat iks", ["Fluxomat", "Fluxomatix"], Set<String>(), "Fluxomat iks"),  // unchanged match claims its word
+        ("Modell X8", ["Modell X9"], Set<String>(), "Modell X8"),
+        ("Das Homeprew-Paket", ["Homebrew"], Set<String>(), "Das Homeprew-Paket"),  // Review Focus 3
+    ] as [(String, [String], Set<String>, String)])
+func stageTwoReplacesUnknownSoundAlikes(text: String, terms: [String], known: Set<String>, expected: String) {
+    #expect(match(text, terms, known: known).text == expected)
+}
+
+@Test func stageTwoNeedsGermanAndKnownWords() {
+    #expect(match("I use Homeprew.", ["Homebrew"], known: [], language: .english).text == "I use Homeprew.")
+    #expect(match("Ich nutze Homeprew.", ["Homebrew"]).text == "Ich nutze Homeprew.")
+}
+
+@Test func stageTwoRunsInCodeModeAndIsCounted() {
+    #expect(
+        match("Öffne X-Code und Homeprew", ["Xcode", "Homebrew"], known: [], mode: .code)
+            == TermMatchOutcome(text: "Öffne Xcode und Homebrew", exact: 1, similar: 1))
+}

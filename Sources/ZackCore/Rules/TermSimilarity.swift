@@ -34,16 +34,26 @@ enum TermSimilarity {
         return 1 - Double(distance(a, b)) / Double(longer)
     }
 
+    /// Stage 2 needs a key of at least `minimumLength` characters without digits.
+    static func applies(to key: String) -> Bool {
+        key.count >= minimumLength && !key.contains(where: \.isASCIIDigit)
+    }
+
     /// Score of a candidate key against a term key; 0 when stage 2 does not apply.
     static func score(candidate: String, term: String, words: Int) -> Double {
-        guard candidate.count >= minimumLength, term.count >= minimumLength,
-            !candidate.contains(where: \.isASCIIDigit), !term.contains(where: \.isASCIIDigit)
-        else { return 0 }
+        score(
+            candidate: candidate, code: SoundCode.code(candidate), term: term, termCode: SoundCode.code(term),
+            words: words)
+    }
+
+    /// Same as `score(candidate:term:words:)` with the sound codes already computed.
+    static func score(
+        candidate: String, code candidateCode: [UInt8], term: String, termCode: [UInt8], words: Int
+    ) -> Double {
+        guard applies(to: candidate), applies(to: term) else { return 0 }
         if words > 1, candidate.first != term.first { return 0 }
         if candidate.hasPrefix(term), candidate.count > term.count { return 0 }
         if term.hasPrefix(candidate), term.count - candidate.count > 1 { return 0 }
-        let candidateCode = SoundCode.code(candidate)
-        let termCode = SoundCode.code(term)
         guard let first = candidateCode.first, first == termCode.first else { return 0 }
         let spelling = similarity(Array(candidate), Array(term))
         let sound = similarity(candidateCode, termCode)

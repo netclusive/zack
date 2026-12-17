@@ -33,25 +33,40 @@ public struct TermMatchRule: TextRule {
         var joinsNext = false
     }
 
+    /// A term stage 2 may suggest, with its sound code.
+    struct SoundAlike: Sendable {
+        let term: Term
+        let code: [UInt8]
+    }
+
     private struct Candidate {
         let first: Int
         let count: Int
         let term: Term
         let score: Double
+        /// Found by stage 1; otherwise a sound-alike from stage 2.
+        let exact: Bool
     }
 
     private let byKey: [String: Term]
     private let bySpokenKey: [String: [SpokenTerm]]
+    /// In vocabulary order, so equal scores and lengths keep the earlier term.
+    private let soundAlikes: [SoundAlike]
     private let knownWords: (any KnownWords)?
 
     public init(terms spellings: [String], knownWords: (any KnownWords)?) {
         var byKey: [String: Term] = [:]
         var bySpokenKey: [String: [SpokenTerm]] = [:]
+        var soundAlikes: [SoundAlike] = []
         for spelling in spellings where Self.hasPlainEdges(spelling) {
             let key = TermKey.key(spelling)
             guard !key.isEmpty, byKey[key] == nil else { continue }
             let term = Term(spelling: spelling, key: key)
             byKey[key] = term
+            if TermSimilarity.applies(to: key) {
+                let code = SoundCode.code(key)
+                if !code.isEmpty { soundAlikes.append(SoundAlike(term: term, code: code)) }
+            }
             for form in TermKey.spokenForms(of: key) {
                 var offset = 0
                 var numberWords: [Range<Int>] = []
@@ -65,6 +80,7 @@ public struct TermMatchRule: TextRule {
         }
         self.byKey = byKey
         self.bySpokenKey = bySpokenKey
+        self.soundAlikes = soundAlikes
         self.knownWords = knownWords
     }
 
@@ -76,23 +92,31 @@ public struct TermMatchRule: TextRule {
         guard !byKey.isEmpty else { return TermMatchOutcome(text: text, exact: 0, similar: 0) }
         let words = Self.words(in: text)
         let english = context.language == .english
-        let candidates = collectCandidates(words, maxWords: english ? 1 : Self.maxWords, spoken: !english)
-            .sorted { lhs, rhs in
-                if lhs.score != rhs.score { return lhs.score > rhs.score }
-                if lhs.count != rhs.count { return lhs.count > rhs.count }
-                return lhs.first < rhs.first
-            }
+        let similar = knownWords != nil && context.language == .german
+        let candidates = collectCandidates(
+            words, maxWords: english ? 1 : Self.maxWords, spoken: !english, similar: similar
+        )
+        .sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            return lhs.first < rhs.first
+        }
         var claimed = [Bool](repeating: false, count: words.count)
         var replacements: [(range: Range<String.Index>, spelling: String)] = []
-        var exact = 0
+        var exactCount = 0
+        var similarCount = 0
+        var known: [String: Bool] = [:]
         for candidate in candidates {
             let span = candidate.first..<candidate.first + candidate.count
             guard !span.contains(where: { claimed[$0] }) else { continue }
             for index in span { claimed[index] = true }
             let range = words[span.lowerBound].core.lowerBound..<words[span.upperBound - 1].core.upperBound
             guard text[range] != candidate.term.spelling else { continue }
+            if !candidate.exact {
+                guard !isGuarded(span.map { String(text[words[$0].core]) }, known: &known) else { continue }
+            }
             replacements.append((range, candidate.term.spelling))
-            exact += 1
+            if candidate.exact { exactCount += 1 } else { similarCount += 1 }
         }
         var result = ""
         var cursor = text.startIndex
@@ -102,10 +126,10 @@ public struct TermMatchRule: TextRule {
             cursor = replacement.range.upperBound
         }
         result += text[cursor...]
-        return TermMatchOutcome(text: result, exact: exact, similar: 0)
+        return TermMatchOutcome(text: result, exact: exactCount, similar: similarCount)
     }
 
-    private func collectCandidates(_ words: [Word], maxWords: Int, spoken: Bool) -> [Candidate] {
+    private func collectCandidates(_ words: [Word], maxWords: Int, spoken: Bool, similar: Bool) -> [Candidate] {
         var candidates: [Candidate] = []
         for first in words.indices {
             var key = ""
@@ -115,12 +139,52 @@ public struct TermMatchRule: TextRule {
                 if last > first, !words[last - 1].joinsNext { break }
                 key += wordKey
                 boundaries.append(key.count)
+                let count = last - first + 1
                 if let term = exactTerm(key: key, boundaries: boundaries, spoken: spoken) {
-                    candidates.append(Candidate(first: first, count: last - first + 1, term: term, score: 1))
+                    candidates.append(Candidate(first: first, count: count, term: term, score: 1, exact: true))
+                } else if similar, let match = similarTerm(key: key, words: count) {
+                    candidates.append(
+                        Candidate(first: first, count: count, term: match.term, score: match.score, exact: false))
                 }
             }
         }
         return candidates
+    }
+
+    /// Stage 2: the best-scoring term at or above the threshold; equal scores prefer the longer key.
+    private func similarTerm(key: String, words: Int) -> (term: Term, score: Double)? {
+        guard TermSimilarity.applies(to: key) else { return nil }
+        let code = SoundCode.code(key)
+        var best: (term: Term, score: Double)?
+        for entry in soundAlikes {
+            let score = TermSimilarity.score(
+                candidate: key, code: code, term: entry.term.key, termCode: entry.code, words: words)
+            guard score >= TermSimilarity.threshold else { continue }
+            if let current = best,
+                score < current.score || (score == current.score && entry.term.key.count <= current.term.key.count)
+            {
+                continue
+            }
+            best = (entry.term, score)
+        }
+        return best
+    }
+
+    /// Spell guard (spec 5.6): the dictionary form or every word being known blocks a sound-alike.
+    private func isGuarded(_ spoken: [String], known: inout [String: Bool]) -> Bool {
+        let form = spoken[0] + spoken.dropFirst().map { $0.lowercased() }.joined()
+        if isKnown(form, known: &known) { return true }
+        for word in spoken where !isKnown(word, known: &known) { return false }
+        return true
+    }
+
+    /// Single characters count as known; without a spell checker everything does.
+    private func isKnown(_ word: String, known: inout [String: Bool]) -> Bool {
+        if word.count == 1 { return true }
+        if let answer = known[word] { return answer }
+        let answer = knownWords?.isKnown(word) ?? true
+        known[word] = answer
+        return answer
     }
 
     /// Stage 1: the key equals a term's, or a spoken form of it whose number words are whole words.
