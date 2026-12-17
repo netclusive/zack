@@ -49,6 +49,8 @@ public struct TermMatchRule: TextRule {
     }
 
     private let byKey: [String: Term]
+    /// Every spelling per key; text already in one of them stays as the vocabulary rule wrote it.
+    private let spellingsByKey: [String: Set<String>]
     private let bySpokenKey: [String: [SpokenTerm]]
     /// In vocabulary order, so equal scores and lengths keep the earlier term.
     private let soundAlikes: [SoundAlike]
@@ -56,11 +58,14 @@ public struct TermMatchRule: TextRule {
 
     public init(terms spellings: [String], knownWords: (any KnownWords)?) {
         var byKey: [String: Term] = [:]
+        var spellingsByKey: [String: Set<String>] = [:]
         var bySpokenKey: [String: [SpokenTerm]] = [:]
         var soundAlikes: [SoundAlike] = []
         for spelling in spellings where Self.hasPlainEdges(spelling) {
             let key = TermKey.key(spelling)
-            guard Self.keepsItsShape(spelling, key: key), byKey[key] == nil else { continue }
+            guard Self.keepsItsShape(spelling, key: key) else { continue }
+            spellingsByKey[key, default: []].insert(spelling)
+            guard byKey[key] == nil else { continue }
             let term = Term(spelling: spelling, key: key)
             byKey[key] = term
             if TermSimilarity.applies(to: key) {
@@ -79,6 +84,7 @@ public struct TermMatchRule: TextRule {
             }
         }
         self.byKey = byKey
+        self.spellingsByKey = spellingsByKey
         self.bySpokenKey = bySpokenKey
         self.soundAlikes = soundAlikes
         self.knownWords = knownWords
@@ -115,7 +121,7 @@ public struct TermMatchRule: TextRule {
             guard !span.contains(where: { claimed[$0] }) else { continue }
             for index in span { claimed[index] = true }
             let range = words[span.lowerBound].core.lowerBound..<words[span.upperBound - 1].core.upperBound
-            guard text[range] != candidate.term.spelling else { continue }
+            guard spellingsByKey[candidate.term.key]?.contains(String(text[range])) != true else { continue }
             if !candidate.exact {
                 guard !isGuarded(span.map { String(text[words[$0].core]) }, known: &known) else { continue }
             }

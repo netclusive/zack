@@ -68,6 +68,15 @@ private func recognition(_ text: String, low: [String: Float] = [:]) -> Recognit
     #expect(processor.applyingRules("snake case php äh stan", context: code) == "php_stan")
 }
 
+@Test func spellingsOfOneKeyKeepTheVocabularyRuleResult() async {
+    let both = TextProcessor(vocabulary: VocabularyFile.parse("GitHub\nGithub"))
+    let result = await both.process("Ich pushe auf GitHub.", context: RuleContext())
+    #expect(result.final == "Ich pushe auf Github.")
+    #expect(result.matchedExact == 0)
+    let replaced = TextProcessor(vocabulary: VocabularyFile.parse("Github\ngit hub => GitHub"))
+    #expect(replaced.applyingRules("Ich pushe auf git hub.", context: RuleContext()) == "Ich pushe auf GitHub.")
+}
+
 @Test func aFillerNextToAShortSymbolTermStaysAFiller() {
     let text = "Hm, das passt."
     let plain = TextProcessor(vocabulary: Vocabulary()).applyingRules(text, context: RuleContext())
