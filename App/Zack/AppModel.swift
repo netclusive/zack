@@ -82,6 +82,8 @@ final class AppModel {
     @ObservationIgnored private let modelSetup = AppModel.attempt("model setup") { try ModelSetup.standard() }
     /// Nil only without Application Support; the switch then stays off and greyed out.
     @ObservationIgnored private let termCheck: TermCheckService?
+    /// The spell checker behind sound-alike term matching; empty until warmed up off the main thread.
+    @ObservationIgnored private let knownWords = KnownWordsSlot()
     @ObservationIgnored private let files: UserFiles?
     @ObservationIgnored private let windows = WindowPresenter()
     @ObservationIgnored private let logger = Logger(subsystem: Signposts.subsystem, category: "app")
@@ -115,6 +117,16 @@ final class AppModel {
         self.termCheck = termCheck
         // Holds Whisper only while the term check is ready; read per dictation.
         let secondOpinion = termCheck?.slot
+        // Filled once the spell checker has loaded its dictionaries; read per dictation.
+        let knownWords = knownWords
+        Task.detached(priority: .utility) {
+            let words = SpellCheckWords.make()
+            knownWords.set(words)
+            if words == nil {
+                Logger(subsystem: Signposts.subsystem, category: "app")
+                    .info("spell checker lacks German or English; sound-alike matching off")
+            }
+        }
         // Resolved before the example files exist, so an existing vocabulary file still means German.
         let hasExistingFiles = (try? UserFiles.standard()).map {
             FileManager.default.fileExists(atPath: $0.vocabularyURL.path(percentEncoded: false))
@@ -142,7 +154,7 @@ final class AppModel {
                 let useCleaner = settings.aiCleanup && AppleFoundationCleaner.availability == .available
                 return TextProcessor(
                     vocabulary: loaded.vocabulary, snippets: loaded.snippets, cleaner: useCleaner ? cleaner : nil,
-                    secondOpinion: secondOpinion?.current)
+                    secondOpinion: secondOpinion?.current, knownWords: knownWords.current)
             },
             modelReady: { modelReady.isSet },
             microphoneAllowed: { Permissions.microphone() == .granted },

@@ -599,7 +599,7 @@ public actor DictationController<C: Clock<Duration>> {
         }
         let checkMilliseconds = result.checkDuration.map { Int($0 / .milliseconds(1)) } ?? 0
         logger.info(
-            "inserted: audio \(clip.duration, format: .fixed(precision: 1), privacy: .public) s, cleaner \(result.usedCleaner, privacy: .public), rejected \(result.cleanerRejected, privacy: .public), marked \(result.markedWords, privacy: .public), checked \(result.checked, privacy: .public), replaced \(result.usedCheck, privacy: .public), check \(checkMilliseconds, privacy: .public) ms, context \(resolved.source.rawValue, privacy: .public), mode \(mode.rawValue, privacy: .public)"
+            "inserted: audio \(clip.duration, format: .fixed(precision: 1), privacy: .public) s, cleaner \(result.usedCleaner, privacy: .public), rejected \(result.cleanerRejected, privacy: .public), marked \(result.markedWords, privacy: .public), checked \(result.checked, privacy: .public), replaced \(result.usedCheck, privacy: .public), matched \(result.matchedExact, privacy: .public)+\(result.matchedSimilar, privacy: .public), check \(checkMilliseconds, privacy: .public) ms, context \(resolved.source.rawValue, privacy: .public), mode \(mode.rawValue, privacy: .public)"
         )
         // Only an accepted cleaner output or a replacement by the term check differs from the rule text; ⌃⌥O has
         // something to put back then.
