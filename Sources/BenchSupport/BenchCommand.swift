@@ -7,7 +7,7 @@ public enum BenchCommand {
     static let spec = ArgumentSpec(
         values: [
             "corpus", "audio-dir", "voice", "id", "transcriber", "cleaner", "repeat", "results", "device", "language",
-            "check",
+            "check", "vocabulary", "texts", "mode",
         ],
         flags: ["all", "prewarm"])
 
@@ -33,6 +33,7 @@ public enum BenchCommand {
             case "run": try await command.runBench()
             case "report": try command.report()
             case "words": try await command.words()
+            case "match": try command.match()
             case "help": print(usage)
             default:
                 FileHandle.standardError.write(Data("error: unknown command \(arguments.command)\n\(usage)\n".utf8))
@@ -59,6 +60,7 @@ public enum BenchCommand {
           report  [--results bench/results] [--all]
           words   --results <file> [--language de|en] [--transcriber parakeet-ultra]
                   [--corpus bench/corpus/cases.json] [--audio-dir bench/corpus/audio]
+          match   --vocabulary <file> --texts <file> [--language de|en] [--mode prose|code]
 
         transcribers: \(Registry.transcriberIDs.joined(separator: ", "))
         cleaners:     \(Registry.cleanerIDs.joined(separator: ", "))
@@ -69,6 +71,15 @@ public enum BenchCommand {
     static func fail(_ message: String, code: Int32 = 1) -> Never {
         FileHandle.standardError.write(Data("error: \(message)\n".utf8))
         exit(code)
+    }
+
+    /// The spell checker as the app uses it; without German and English, sound-alike matching stays off.
+    static func knownWords() -> (any KnownWords)? {
+        let words = SpellCheckWords.make()
+        if words == nil {
+            FileHandle.standardError.write(Data("warning: spell checker lacks German or English, stage 2 off\n".utf8))
+        }
+        return words
     }
 }
 
@@ -235,7 +246,7 @@ private struct Invocation {
             cleaner: try Registry.cleaner(arguments["cleaner"] ?? "none"),
             audioDirectory: URL(filePath: arguments["audio-dir"] ?? defaults.audioDirectory),
             repeats: repeats, language: defaults.language, check: try Registry.check(arguments["check"] ?? "none"),
-            prewarm: arguments.isSet("prewarm"))
+            prewarm: arguments.isSet("prewarm"), knownWords: BenchCommand.knownWords())
         let result = try await runner.run()
         let directory = URL(filePath: arguments["results"] ?? "bench/results")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -262,11 +273,27 @@ private struct Invocation {
         let cases = try await WordsExport.run(
             corpus: try loadCorpus(), transcriber: transcriber,
             audioDirectory: URL(filePath: arguments["audio-dir"] ?? defaults.audioDirectory),
-            language: defaults.language)
+            language: defaults.language, knownWords: BenchCommand.knownWords())
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(cases).write(to: file)
         print("\(cases.count) Fälle gespeichert: \(file.path(percentEncoded: false))")
+    }
+
+    /// The lines of a text file term matching would change, with the vocabulary of a `vocabulary.txt`.
+    func match() throws {
+        let vocabulary = VocabularyFile.parse(
+            try String(contentsOf: URL(filePath: try arguments.required("vocabulary")), encoding: .utf8))
+        let texts = try String(contentsOf: URL(filePath: try arguments.required("texts")), encoding: .utf8)
+        let modeName = arguments["mode"] ?? TextMode.prose.rawValue
+        guard let mode = TextMode(rawValue: modeName) else {
+            throw ArgumentError.invalidValue(
+                option: "--mode", value: modeName, allowed: [TextMode.prose.rawValue, TextMode.code.rawValue])
+        }
+        print(
+            TextMatch.run(
+                lines: texts.components(separatedBy: .newlines), vocabulary: vocabulary,
+                knownWords: BenchCommand.knownWords(), context: RuleContext(mode: mode, language: defaults.language)))
     }
 
     func report() throws {

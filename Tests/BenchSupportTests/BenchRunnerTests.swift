@@ -205,6 +205,21 @@ private func homebrewFixture() throws -> (Corpus, URL) {
     #expect(await opinion.calls.count == 2)
 }
 
+@Test func matchedTermsAreCounted() async throws {
+    let (corpus, directory) = try homebrewFixture()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let transcriber = FakeTranscriber { _, _ in "ich nutze Home Brew dafür" }
+    var runner = BenchRunner(
+        corpus: corpus, transcriber: transcriber, cleaner: nil, audioDirectory: directory, repeats: 1,
+        log: { _ in })
+    runner.knownWords = FakeKnownWords([])
+    let result = try await runner.run()
+    let matched = try #require(result.cases.first)
+    #expect(matched.final == "ich nutze Homebrew dafür")
+    #expect(matched.matchedExact == 1)
+    #expect(matched.matchedSimilar == 0)
+}
+
 @Test func finalWerComparesTheFinalText() async throws {
     let (corpus, directory) = try fixture()
     defer { try? FileManager.default.removeItem(at: directory) }

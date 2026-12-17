@@ -32,6 +32,7 @@ import ZackCore
           report  [--results bench/results] [--all]
           words   --results <file> [--language de|en] [--transcriber parakeet-ultra]
                   [--corpus bench/corpus/cases.json] [--audio-dir bench/corpus/audio]
+          match   --vocabulary <file> --texts <file> [--language de|en] [--mode prose|code]
 
         transcribers: apple-speech, apple-dictation, parakeet-v3, parakeet-ultra
         cleaners:     none, apple-fm
@@ -67,6 +68,15 @@ import ZackCore
     #expect(arguments.command == "words")
     #expect(arguments["results"] == "x.json")
     #expect(BenchCommand.usage.contains("  words   --results <file>"))
+}
+
+@Test func matchCommandIsKnown() throws {
+    let arguments = try Arguments(
+        ["zack-bench", "match", "--vocabulary", "v.txt", "--texts", "t.txt", "--mode", "code"],
+        spec: BenchCommand.spec)
+    #expect(arguments.command == "match")
+    #expect(arguments["texts"] == "t.txt")
+    #expect(BenchCommand.usage.contains("  match   --vocabulary <file> --texts <file>"))
 }
 
 @Test func whisperIsNoLongerATranscriber() {

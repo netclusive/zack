@@ -47,6 +47,10 @@ public struct CaseResult: Codable, Sendable {
     public let usedCheck: Bool?
     /// Duration of the second opinion in pass 1; nil if it was not called.
     public let checkMs: Double?
+    /// Terms term matching set by equal letters in pass 1; nil in older runs and failed cases.
+    public let matchedExact: Int?
+    /// Terms term matching set for sound-alike words in pass 1; nil in older runs and failed cases.
+    public let matchedSimilar: Int?
 
     public init(
         id: String, group: String, raw: String, final: String, wer: Double, termHitRate: Double?,
@@ -56,7 +60,7 @@ public struct CaseResult: Codable, Sendable {
         termHitPasses: [Double]? = nil, matchPasses: [Bool]? = nil, cleanerAttemptedPasses: [Bool]? = nil,
         cleanerRejectedPasses: [Bool]? = nil, finalPasses: [String]? = nil, rawPasses: [String]? = nil,
         failedLaterPasses: Int? = nil, finalWer: Double? = nil, checked: Bool? = nil, usedCheck: Bool? = nil,
-        checkMs: Double? = nil
+        checkMs: Double? = nil, matchedExact: Int? = nil, matchedSimilar: Int? = nil
     ) {
         self.id = id
         self.group = group
@@ -87,6 +91,8 @@ public struct CaseResult: Codable, Sendable {
         self.checked = checked
         self.usedCheck = usedCheck
         self.checkMs = checkMs
+        self.matchedExact = matchedExact
+        self.matchedSimilar = matchedSimilar
     }
 
     /// Quality values of every pass; old runs have only the one of pass 1.
