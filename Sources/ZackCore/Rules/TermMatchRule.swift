@@ -93,8 +93,12 @@ public struct TermMatchRule: TextRule {
         let words = Self.words(in: text)
         let english = context.language == .english
         let similar = knownWords != nil && context.language == .german
+        let caseCommands =
+            context.mode == .code ? CodeModeRule.caseCommandRanges(in: text, language: context.language) : []
+        let leftToCodeMode = words.map { word in caseCommands.contains { $0.overlaps(word.core) } }
         let candidates = collectCandidates(
-            words, maxWords: english ? 1 : Self.maxWords, spoken: !english, similar: similar
+            words, skipping: leftToCodeMode, maxWords: english ? 1 : Self.maxWords, spoken: !english,
+            similar: similar
         )
         .sorted { lhs, rhs in
             if lhs.score != rhs.score { return lhs.score > rhs.score }
@@ -129,13 +133,16 @@ public struct TermMatchRule: TextRule {
         return TermMatchOutcome(text: result, exact: exactCount, similar: similarCount)
     }
 
-    private func collectCandidates(_ words: [Word], maxWords: Int, spoken: Bool, similar: Bool) -> [Candidate] {
+    /// Candidates never include a word flagged in `skipping` (words after a case command in code mode).
+    private func collectCandidates(
+        _ words: [Word], skipping: [Bool], maxWords: Int, spoken: Bool, similar: Bool
+    ) -> [Candidate] {
         var candidates: [Candidate] = []
         for first in words.indices {
             var key = ""
             var boundaries = [0]
             for last in first..<min(first + maxWords, words.count) {
-                guard let wordKey = words[last].key else { break }
+                guard let wordKey = words[last].key, !skipping[last] else { break }
                 if last > first, !words[last - 1].joinsNext { break }
                 key += wordKey
                 boundaries.append(key.count)

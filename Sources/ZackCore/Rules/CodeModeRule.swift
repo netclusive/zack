@@ -28,14 +28,45 @@ public struct CodeModeRule: TextRule {
             Self.joinFileNames(Self.applyCaseCommands(text, language: context.language), language: context.language))
     }
 
+    /// A case command `applyCaseCommands` rewrites: tokens from the command to the last identifier word.
+    struct CaseCommand {
+        let style: Style
+        let tokens: Range<Int>
+        let parts: [String]
+        /// Punctuation after the last identifier word; it stays behind the identifier.
+        let trailing: String
+    }
+
     static func applyCaseCommands(_ text: String, language: DictationLanguage = .german) -> String {
-        let stopwords = language.pack.codeStopwords
         let tokens = text.split(separator: " ").map(String.init)
         var output: [String] = []
         var index = 0
+        for command in caseCommands(in: tokens, language: language) {
+            output += tokens[index..<command.tokens.lowerBound]
+            output.append(command.style.format(command.parts) + command.trailing)
+            index = command.tokens.upperBound
+        }
+        output += tokens[index...]
+        return output.joined(separator: " ")
+    }
+
+    /// Text ranges of the case commands `applyCaseCommands` rewrites, without trailing punctuation.
+    static func caseCommandRanges(in text: String, language: DictationLanguage) -> [Range<String.Index>] {
+        let tokens = text.split(separator: " ")
+        return caseCommands(in: tokens.map(String.init), language: language).map { command in
+            let first = tokens[command.tokens.lowerBound]
+            let last = tokens[command.tokens.upperBound - 1]
+            return first.startIndex..<text.index(last.endIndex, offsetBy: -command.trailing.count)
+        }
+    }
+
+    /// The one scanner behind `applyCaseCommands` and `caseCommandRanges`.
+    static func caseCommands(in tokens: [String], language: DictationLanguage) -> [CaseCommand] {
+        let stopwords = language.pack.codeStopwords
+        var commands: [CaseCommand] = []
+        var index = 0
         while index < tokens.count {
             guard let (style, commandLength) = caseCommand(at: index, in: tokens) else {
-                output.append(tokens[index])
                 index += 1
                 continue
             }
@@ -53,14 +84,13 @@ public struct CodeModeRule: TextRule {
                 }
             }
             if parts.count < minIdentifierWords {
-                output.append(tokens[index])
                 index += 1
             } else {
-                output.append(style.format(parts) + trailing)
+                commands.append(CaseCommand(style: style, tokens: index..<cursor, parts: parts, trailing: trailing))
                 index = cursor
             }
         }
-        return output.joined(separator: " ")
+        return commands
     }
 
     static func caseCommand(at index: Int, in tokens: [String]) -> (Style, Int)? {

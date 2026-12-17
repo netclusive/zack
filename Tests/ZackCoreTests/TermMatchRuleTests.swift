@@ -85,6 +85,15 @@ func stageTwoReplacesUnknownSoundAlikes(text: String, terms: [String], known: Se
     #expect(match("Ich nutze Homeprew.", ["Homebrew"]).text == "Ich nutze Homeprew.")
 }
 
+@Test func caseCommandWordsStayForCodeMode() {
+    #expect(match("snake case php stan", ["PHPStan"], known: [], mode: .code).text == "snake case php stan")
+    #expect(match("snake case php stan", ["PHPStan"], known: []).text == "snake case PHPStan")
+}
+
+@Test func hyphenatedIdentifierTakesTheTermSpellingInCodeMode() {  // Spec 12: documented behaviour
+    #expect(match("git checkout merge-request", ["Merge Request"], mode: .code).text == "git checkout Merge Request")
+}
+
 @Test func stageTwoRunsInCodeModeAndIsCounted() {
     #expect(
         match("Öffne X-Code und Homeprew", ["Xcode", "Homebrew"], known: [], mode: .code)

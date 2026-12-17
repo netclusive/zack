@@ -43,3 +43,10 @@ func codeModeKeepsProseWithSingleWordAfterCommand(input: String) {
 func englishCodeModeRewritesIdentifiers(input: String, expected: String) {
     #expect(CodeModeRule().apply(input, context: RuleContext(mode: .code, language: .english)) == expected)
 }
+
+@Test func caseCommandRangesCoverCommandAndIdentifier() {
+    let text = "Bitte snake case php stan config, danke"
+    let ranges = CodeModeRule.caseCommandRanges(in: text, language: .german)
+    #expect(ranges.map { String(text[$0]) } == ["snake case php stan config"])
+    #expect(CodeModeRule.caseCommandRanges(in: "snake case Problem", language: .german).isEmpty)
+}
