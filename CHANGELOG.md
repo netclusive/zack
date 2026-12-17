@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Dictionary terms are now written correctly even when the speech model splits, hyphenates or slightly mishears them.
+
 ## [1.3.1] - 2026-11-21
 
 ### Fixed
