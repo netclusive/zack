@@ -36,6 +36,8 @@ struct BenchRunner {
     /// Replays each recording before its recognition like the app: a cleaner prewarm every
     /// `DictationLimits.prewarmInterval` for the clip's duration, and a discard after the case.
     var prewarm = false
+    /// Spell checker for sound-alike term matching, as in the app; nil matches equal letters only.
+    var knownWords: (any KnownWords)?
     var sleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     var log: (String) -> Void = { print($0) }
 
@@ -62,7 +64,8 @@ struct BenchRunner {
         }
         let vocabulary = corpus.parsedVocabulary
         let processor = TextProcessor(
-            vocabulary: vocabulary, snippets: corpus.parsedSnippets, cleaner: cleaner, secondOpinion: check?.opinion)
+            vocabulary: vocabulary, snippets: corpus.parsedSnippets, cleaner: cleaner, secondOpinion: check?.opinion,
+            knownWords: knownWords)
 
         let available = corpus.cases.compactMap { testCase -> (CorpusCase, AudioClip)? in
             let url = audioDirectory.appending(path: "\(testCase.id).wav")
@@ -209,7 +212,8 @@ struct BenchRunner {
             finalWer: Metrics.wordErrorRate(reference: testCase.expected, hypothesis: pass.final, language: language),
             checked: check.map { _ in processed?.checked ?? false },
             usedCheck: check.map { _ in processed?.usedCheck ?? false },
-            checkMs: processed?.checkDuration?.milliseconds)
+            checkMs: processed?.checkDuration?.milliseconds, matchedExact: processed?.matchedExact,
+            matchedSimilar: processed?.matchedSimilar)
     }
 }
 

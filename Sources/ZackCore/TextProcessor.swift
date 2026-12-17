@@ -19,11 +19,16 @@ public struct ProcessingResult: Sendable, Equatable {
     public let checkDuration: Duration?
     /// Words below `TermCheck.threshold`; 0 where the term check does not apply.
     public let markedWords: Int
+    /// Terms term matching set in the rule text by equal letters; 0 for snippets.
+    public let matchedExact: Int
+    /// Terms term matching set in the rule text for sound-alike words; 0 for snippets.
+    public let matchedSimilar: Int
 
     init(
         raw: String, ruled: String, final: String, ruledFinal: String, body: String, usedCleaner: Bool = false,
         cleanerRejected: Bool = false, cleanerDuration: Duration? = nil, checked: Bool = false,
-        usedCheck: Bool = false, checkDuration: Duration? = nil, markedWords: Int = 0
+        usedCheck: Bool = false, checkDuration: Duration? = nil, markedWords: Int = 0, matchedExact: Int = 0,
+        matchedSimilar: Int = 0
     ) {
         self.raw = raw
         self.ruled = ruled
@@ -37,6 +42,8 @@ public struct ProcessingResult: Sendable, Equatable {
         self.usedCheck = usedCheck
         self.checkDuration = checkDuration
         self.markedWords = markedWords
+        self.matchedExact = matchedExact
+        self.matchedSimilar = matchedSimilar
     }
 }
 
@@ -48,15 +55,19 @@ public struct TextProcessor: Sendable {
     public let secondOpinion: (any SecondOpinion)?
     public let checkTimeout: Duration
     private let snippetRule: SnippetRule
+    private let vocabularyRule: VocabularyRule
+    private let termMatcher: TermMatchRule
+    /// The rules after term matching.
     private let rules: [any TextRule]
     /// Number formats; also applied to an accepted cleaner output, which does not run through `rules`.
     private static let formatting: [any TextRule] = [TimeRule(), NumberRule(), UnitRule()]
     private let cursorRule: CursorJoinRule
 
+    /// `knownWords` enables the sound-alike stage of term matching; without it only equal letters match.
     public init(
         vocabulary: Vocabulary = Vocabulary(), snippets: [Snippet] = [], cleaner: (any Cleaner)? = nil,
         cleanerTimeout: Duration = .seconds(2), secondOpinion: (any SecondOpinion)? = nil,
-        checkTimeout: Duration = TermCheck.timeout
+        checkTimeout: Duration = TermCheck.timeout, knownWords: (any KnownWords)? = nil
     ) {
         self.vocabulary = vocabulary
         cursorRule = CursorJoinRule(keeping: vocabulary.terms)
@@ -65,7 +76,9 @@ public struct TextProcessor: Sendable {
         self.secondOpinion = secondOpinion
         self.checkTimeout = checkTimeout
         snippetRule = SnippetRule(snippets)
-        rules = [VocabularyRule(vocabulary), FillerRule()] + Self.formatting + [CodeModeRule()]
+        vocabularyRule = VocabularyRule(vocabulary)
+        termMatcher = TermMatchRule(terms: vocabulary.terms, knownWords: knownWords)
+        rules = [FillerRule()] + Self.formatting + [CodeModeRule()]
     }
 
     public func process(_ raw: String, context: RuleContext) async -> ProcessingResult {
@@ -79,15 +92,18 @@ public struct TextProcessor: Sendable {
             let final = cursorRule.apply(snippet, context: context)
             return ProcessingResult(raw: raw, ruled: snippet, final: final, ruledFinal: final, body: snippet)
         }
-        let ruled = applyingRules(raw, context: context)
+        let ruling = countingRules(raw, context: context)
+        let ruled = ruling.text
         guard let cleaner, SignalWords.contains(ruled, language: context.language, original: raw) else {
             if let secondOpinion, let audio,
                 let marked = checkTarget(recognition, ruled: ruled, audio: audio, context: context)
             {
-                return await checking(raw: raw, ruled: ruled, marked: marked, by: secondOpinion, audio: audio, context)
+                return await checking(ruling, raw: raw, marked: marked, by: secondOpinion, audio: audio, context)
             }
             let final = cursorRule.apply(ruled, context: context)
-            return ProcessingResult(raw: raw, ruled: ruled, final: final, ruledFinal: final, body: ruled)
+            return ProcessingResult(
+                raw: raw, ruled: ruled, final: final, ruledFinal: final, body: ruled, matchedExact: ruling.exact,
+                matchedSimilar: ruling.similar)
         }
 
         let start = ContinuousClock.now
@@ -104,7 +120,8 @@ public struct TextProcessor: Sendable {
         return ProcessingResult(
             raw: raw, ruled: ruled, final: cursorRule.apply(body, context: context),
             ruledFinal: cursorRule.apply(ruled, context: context), body: body,
-            usedCleaner: accepted != nil, cleanerRejected: accepted == nil, cleanerDuration: duration)
+            usedCleaner: accepted != nil, cleanerRejected: accepted == nil, cleanerDuration: duration,
+            matchedExact: ruling.exact, matchedSimilar: ruling.similar)
     }
 
     /// True if `process` would call the cleaner: no snippet, a cleaner is set and a signal word survives the rules.
@@ -116,7 +133,13 @@ public struct TextProcessor: Sendable {
 
     /// The rule chain without snippet, cleaner or cursor join.
     public func applyingRules(_ raw: String, context: RuleContext) -> String {
-        rules.reduce(raw) { $1.apply($0, context: context) }
+        countingRules(raw, context: context).text
+    }
+
+    /// The rule text and how many terms term matching set in it.
+    private func countingRules(_ raw: String, context: RuleContext) -> (text: String, exact: Int, similar: Int) {
+        let matched = termMatcher.match(vocabularyRule.apply(raw, context: context), context: context)
+        return (rules.reduce(matched.text) { $1.apply($0, context: context) }, matched.exact, matched.similar)
     }
 
     /// True if the term check may look at this dictation: prose, no snippet and no signal word after the rules.
@@ -151,9 +174,10 @@ public struct TextProcessor: Sendable {
 
     /// Asks the second opinion and splices its rule text into the marked ranges; any failure keeps the rule text.
     private func checking(
-        raw: String, ruled: String, marked: MarkedText, by secondOpinion: any SecondOpinion, audio: AudioClip,
-        _ context: RuleContext
+        _ ruling: (text: String, exact: Int, similar: Int), raw: String, marked: MarkedText,
+        by secondOpinion: any SecondOpinion, audio: AudioClip, _ context: RuleContext
     ) async -> ProcessingResult {
+        let ruled = ruling.text
         let start = ContinuousClock.now
         let terms = vocabulary.terms
         let focus = TermSplice.focus(marked)
@@ -168,7 +192,8 @@ public struct TextProcessor: Sendable {
         return ProcessingResult(
             raw: raw, ruled: ruled, final: cursorRule.apply(body, context: context),
             ruledFinal: cursorRule.apply(ruled, context: context), body: body, checked: true, usedCheck: usedCheck,
-            checkDuration: duration, markedWords: marked.markedCount)
+            checkDuration: duration, markedWords: marked.markedCount, matchedExact: ruling.exact,
+            matchedSimilar: ruling.similar)
     }
 
     /// Cleaners tend to drop the final sentence mark; put the one from the rule output back.

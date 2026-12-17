@@ -54,6 +54,12 @@ public protocol SecondOpinion: Sendable {
         async throws -> String
 }
 
+/// Words the spell checker knows; guards sound-alike term matching against real words.
+public protocol KnownWords: Sendable {
+    /// True when the spell checker knows the word in German or English.
+    func isKnown(_ word: String) -> Bool
+}
+
 /// Language-model based cleanup of a dictation.
 public protocol Cleaner: Sendable {
     var id: String { get }

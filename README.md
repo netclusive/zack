@@ -122,7 +122,8 @@ editor: Zack changes only the lines you edit, keeps comments and lines it cannot
 elsewhere.
 
 - `vocabulary.txt`: one term per line, which Zack writes exactly as given and passes to the recognition as a hint;
-  `wrong => right` replaces a spelling.
+  it also recognizes a term written apart, with a hyphen or in other case, and, when dictating in German, a
+  similar-sounding word the macOS spell checker does not know; `wrong => right` replaces a spelling.
 - `snippets.txt`: one snippet per line as `Name => Text`, `\n` for a line break and `\\` for a backslash
   (a single backslash before any other character stays as written); dictating "Baustein <Name>" (English:
   "snippet <name>") inserts the text. Known limit: spaces at the start and end of a field are dropped.

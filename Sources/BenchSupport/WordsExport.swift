@@ -22,12 +22,13 @@ struct WordsCase: Codable, Equatable {
 
 /// Recognizes every case with audio once and lists its rule words with their confidence.
 enum WordsExport {
-    static func run(corpus: Corpus, transcriber: any Transcriber, audioDirectory: URL, language: DictationLanguage)
-        async throws -> [WordsCase]
-    {
+    static func run(
+        corpus: Corpus, transcriber: any Transcriber, audioDirectory: URL, language: DictationLanguage,
+        knownWords: (any KnownWords)? = nil
+    ) async throws -> [WordsCase] {
         try await transcriber.prepare()
         let vocabulary = corpus.parsedVocabulary
-        let processor = TextProcessor(vocabulary: vocabulary, snippets: corpus.parsedSnippets)
+        let processor = TextProcessor(vocabulary: vocabulary, snippets: corpus.parsedSnippets, knownWords: knownWords)
         var cases: [WordsCase] = []
         for testCase in corpus.cases {
             let url = audioDirectory.appending(path: "\(testCase.id).wav")
