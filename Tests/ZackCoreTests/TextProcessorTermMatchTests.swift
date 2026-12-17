@@ -59,3 +59,11 @@ private func recognition(_ text: String, low: [String: Float] = [:]) -> Recognit
     #expect(processor.applyingRules("snake case merge request", context: code) == "merge_request")
     #expect(processor.applyingRules("öffne x code", context: code) == "öffne Xcode")
 }
+
+@Test func fillersInsideACaseCommandKeepTheIdentifier() {
+    let processor = TextProcessor(vocabulary: VocabularyFile.parse("PHPStan"), knownWords: FakeKnownWords([]))
+    let code = RuleContext(mode: .code)
+    #expect(processor.applyingRules("snake äh case php stan", context: code) == "php_stan")
+    #expect(processor.applyingRules("snake, ähm, case php stan", context: code) == "php_stan")
+    #expect(processor.applyingRules("snake case php äh stan", context: code) == "php_stan")
+}

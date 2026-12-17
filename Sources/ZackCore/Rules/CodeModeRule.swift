@@ -50,10 +50,11 @@ public struct CodeModeRule: TextRule {
         return output.joined(separator: " ")
     }
 
-    /// Text ranges of the case commands `applyCaseCommands` rewrites, without trailing punctuation.
+    /// Text ranges of the case commands `applyCaseCommands` rewrites, without trailing punctuation. The text may
+    /// still hold fillers, which the filler rule removes before this rule runs; they do not end a command here.
     static func caseCommandRanges(in text: String, language: DictationLanguage) -> [Range<String.Index>] {
         let tokens = text.split(separator: " ")
-        return caseCommands(in: tokens.map(String.init), language: language).map { command in
+        return caseCommands(in: tokens.map(String.init), language: language, skippingFillers: true).map { command in
             let first = tokens[command.tokens.lowerBound]
             let last = tokens[command.tokens.upperBound - 1]
             return first.startIndex..<text.index(last.endIndex, offsetBy: -command.trailing.count)
@@ -61,12 +62,16 @@ public struct CodeModeRule: TextRule {
     }
 
     /// The one scanner behind `applyCaseCommands` and `caseCommandRanges`.
-    static func caseCommands(in tokens: [String], language: DictationLanguage) -> [CaseCommand] {
+    /// `skippingFillers` passes over fillers (with or without a comma) inside a command, as if already removed.
+    static func caseCommands(
+        in tokens: [String], language: DictationLanguage, skippingFillers: Bool = false
+    ) -> [CaseCommand] {
         let stopwords = language.pack.codeStopwords
+        let fillers = skippingFillers ? language.pack.fillers : []
         var commands: [CaseCommand] = []
         var index = 0
         while index < tokens.count {
-            guard let (style, commandLength) = caseCommand(at: index, in: tokens) else {
+            guard let (style, commandLength) = caseCommand(at: index, in: tokens, fillers: fillers) else {
                 index += 1
                 continue
             }
@@ -75,6 +80,10 @@ public struct CodeModeRule: TextRule {
             var trailing = ""
             while cursor < tokens.count, parts.count < maxIdentifierWords {
                 let (word, punctuation) = splitTrailingPunctuation(tokens[cursor])
+                if fillers.contains(word.lowercased()), punctuation.isEmpty || punctuation == "," {
+                    cursor += 1
+                    continue
+                }
                 if word.isEmpty || stopwords.contains(word.lowercased()) { break }
                 parts.append(word.lowercased())
                 cursor += 1
@@ -93,14 +102,19 @@ public struct CodeModeRule: TextRule {
         return commands
     }
 
-    static func caseCommand(at index: Int, in tokens: [String]) -> (Style, Int)? {
+    /// The style and how many tokens the command takes; `fillers` between the two command words are passed over.
+    static func caseCommand(at index: Int, in tokens: [String], fillers: Set<String> = []) -> (Style, Int)? {
         let first = splitTrailingPunctuation(tokens[index]).0.lowercased()
+        var next = index + 1
+        while next < tokens.count, fillers.contains(splitTrailingPunctuation(tokens[next]).0.lowercased()) {
+            next += 1
+        }
         for style in Style.allCases {
             if first == style.rawValue + "case" { return (style, 1) }
-            if first == style.rawValue, index + 1 < tokens.count,
-                splitTrailingPunctuation(tokens[index + 1]).0.lowercased() == "case"
+            if first == style.rawValue, next < tokens.count,
+                splitTrailingPunctuation(tokens[next]).0.lowercased() == "case"
             {
-                return (style, 2)
+                return (style, next - index + 1)
             }
         }
         return nil
