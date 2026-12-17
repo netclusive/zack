@@ -67,3 +67,10 @@ private func recognition(_ text: String, low: [String: Float] = [:]) -> Recognit
     #expect(processor.applyingRules("snake, ähm, case php stan", context: code) == "php_stan")
     #expect(processor.applyingRules("snake case php äh stan", context: code) == "php_stan")
 }
+
+@Test func aFillerNextToAShortSymbolTermStaysAFiller() {
+    let text = "Hm, das passt."
+    let plain = TextProcessor(vocabulary: Vocabulary()).applyingRules(text, context: RuleContext())
+    #expect(
+        TextProcessor(vocabulary: VocabularyFile.parse("H&M")).applyingRules(text, context: RuleContext()) == plain)
+}

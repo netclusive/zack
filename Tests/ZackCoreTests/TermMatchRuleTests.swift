@@ -53,6 +53,23 @@ func stageOneJoinsLetterEqualTerms(text: String, terms: [String], expected: Stri
     #expect(match("Push nach git hub.", ["GitHub", "Github"]).text == "Push nach GitHub.")
 }
 
+/// Without their symbols these terms are everyday words or numbers; the vocabulary rule keeps handling them.
+@Test(
+    arguments: [
+        ("Wir haben 11 Server.", ["1&1"]),
+        ("Wir sind 247 erreichbar.", ["24/7"]),
+        ("Das gilt ab morgen.", ["A/B"]),
+        ("Das dauert ca. 5 Minuten.", ["C&A"]),
+        ("Er leistet den Eid.", ["E-ID"]),
+    ] as [(String, [String])])
+func termsWithoutTheirSymbolsStayOut(text: String, terms: [String]) {
+    #expect(match(text, terms, known: []).text == text)
+}
+
+@Test func longerTermsWithSymbolsInsideStillJoin() {
+    #expect(match("Wir nutzen TCP IP und Wi Fi.", ["TCP/IP", "Wi-Fi"]).text == "Wir nutzen TCP/IP und Wi-Fi.")
+}
+
 @Test func countsOnlyChangedReplacements() {
     #expect(
         match("Öffne X-Code und PHP Stan.", ["Xcode", "PHPStan"])

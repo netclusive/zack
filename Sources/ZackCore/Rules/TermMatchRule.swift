@@ -60,7 +60,7 @@ public struct TermMatchRule: TextRule {
         var soundAlikes: [SoundAlike] = []
         for spelling in spellings where Self.hasPlainEdges(spelling) {
             let key = TermKey.key(spelling)
-            guard !key.isEmpty, byKey[key] == nil else { continue }
+            guard Self.keepsItsShape(spelling, key: key), byKey[key] == nil else { continue }
             let term = Term(spelling: spelling, key: key)
             byKey[key] = term
             if TermSimilarity.applies(to: key) {
@@ -242,6 +242,16 @@ public struct TermMatchRule: TextRule {
         guard let first = spelling.first, let last = spelling.last else { return false }
         return isWordCharacter(first) && isWordCharacter(last)
     }
+
+    /// Terms whose key alone is an everyday word or number stay out: keys without a letter ("1&1", "24/7") and
+    /// short keys of spellings with other characters inside ("A/B", "E-ID").
+    private static func keepsItsShape(_ spelling: String, key: String) -> Bool {
+        guard key.contains(where: \.isLetter) else { return false }
+        return key.count >= minSymbolKeyLength || spelling.allSatisfy(isWordCharacter)
+    }
+
+    /// Shortest key a term with spaces, hyphens or symbols inside needs ("Wi-Fi").
+    private static let minSymbolKeyLength = 4
 
     private static func isWordCharacter(_ character: Character) -> Bool {
         character.isLetter || character.isNumber
