@@ -17,7 +17,7 @@ let package = Package(
     dependencies: [
         // No traits: drops the NeMo text-normalization engine (a Rust staticlib); Zack uses neither ITN nor TTS.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", .upToNextMinor(from: "0.17.7"), traits: []),
-        .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.10.1")),
+        .package(url: "https://github.com/sparkle-project/Sparkle", .upToNextMinor(from: "2.11.0")),
         // Whisper for the term check; exact, because the prompt budget depends on WhisperKit's decoder.
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
     ],
